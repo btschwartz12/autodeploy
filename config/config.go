@@ -109,11 +109,30 @@ func validate(s *model.Service, testFlag bool) error {
 	if err != nil {
 		return fmt.Errorf("failed to open git repository: %w", err)
 	}
-	_, err = r.CreateRemote(&config.RemoteConfig{
+	return ensureRemote(r, fmt.Sprintf("https://github.com/%s", s.Repo))
+}
+
+// ensureRemote makes sure the "autodeploy" remote exists and points at want.
+// A remote with a wrong URL (e.g. a typo'd owner) is replaced: previously it
+// was silently kept, and every deploy of that service then failed at the pull.
+func ensureRemote(r *git.Repository, want string) error {
+	rem, err := r.Remote("autodeploy")
+	switch {
+	case err == nil:
+		urls := rem.Config().URLs
+		if len(urls) == 1 && urls[0] == want {
+			return nil
+		}
+		if err := r.DeleteRemote("autodeploy"); err != nil {
+			return fmt.Errorf("failed to remove autodeploy remote with wrong URL %v: %w", urls, err)
+		}
+	case !errors.Is(err, git.ErrRemoteNotFound):
+		return fmt.Errorf("failed to read autodeploy remote: %w", err)
+	}
+	if _, err := r.CreateRemote(&config.RemoteConfig{
 		Name: "autodeploy",
-		URLs: []string{fmt.Sprintf("https://github.com/%s", s.Repo)},
-	})
-	if err != nil && !errors.Is(err, git.ErrRemoteExists) {
+		URLs: []string{want},
+	}); err != nil {
 		return fmt.Errorf("failed to create remote: %w", err)
 	}
 	return nil

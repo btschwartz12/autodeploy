@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/config"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/transport/http"
 
@@ -62,25 +63,24 @@ func (d *Deployer) pull(ctx context.Context, service *model.Service, event *mode
 		return nil
 	}
 	if errors.Is(err, git.ErrNonFastForwardUpdate) {
-		d.logger.Infow("non-fast-forward update detected, resetting", "service", service.Name)
-		newHead := plumbing.NewHash(event.AfterSha)
-		err = worktree.Reset(&git.ResetOptions{
-			Mode:   git.HardReset,
-			Commit: newHead,
-		})
-		if err != nil {
-			return fmt.Errorf("failed to reset worktree: %w", err)
-		}
-		err = worktree.PullContext(ctx, &git.PullOptions{
-			Force: true,
+		// Force-push: the new commit isn't a descendant of HEAD, so pull
+		// refuses. Fetch it first (the old code reset before fetching, so
+		// the commit was usually missing locally), then hard-reset to it.
+		d.logger.Infow("non-fast-forward update detected, fetching and resetting", "service", service.Name, "after", event.AfterSha)
+		err = repo.FetchContext(ctx, &git.FetchOptions{
+			RemoteName: "autodeploy",
+			RefSpecs:   []config.RefSpec{"+refs/heads/*:refs/remotes/autodeploy/*"},
+			Force:      true,
 			Auth: &http.BasicAuth{
 				Username: "can-be-anything",
 				Password: d.ghToken,
 			},
-			RemoteName: "autodeploy",
 		})
-		if !errors.Is(err, git.NoErrAlreadyUpToDate) {
-			return fmt.Errorf("failed to pull: %w", err)
+		if err != nil && !errors.Is(err, git.NoErrAlreadyUpToDate) {
+			return fmt.Errorf("failed to fetch after non-fast-forward: %w", err)
+		}
+		if err := resetTo(worktree, event.AfterSha); err != nil {
+			return err
 		}
 		return nil
 	}
@@ -106,6 +106,17 @@ func (d *Deployer) build(ctx context.Context, service *model.Service) error {
 		if err != nil {
 			return fmt.Errorf("failed to run docker compose build: %w", err)
 		}
+	}
+	return nil
+}
+
+// resetTo hard-resets the worktree to sha, which must already exist locally.
+func resetTo(worktree *git.Worktree, sha string) error {
+	if err := worktree.Reset(&git.ResetOptions{
+		Mode:   git.HardReset,
+		Commit: plumbing.NewHash(sha),
+	}); err != nil {
+		return fmt.Errorf("failed to reset worktree to %s: %w", sha, err)
 	}
 	return nil
 }

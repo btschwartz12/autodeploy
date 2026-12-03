@@ -3,6 +3,7 @@ package deploy
 import (
 	"context"
 	"fmt"
+	"sync"
 
 	"github.com/google/go-github/v68/github"
 	"go.uber.org/zap"
@@ -16,6 +17,26 @@ type Deployer struct {
 	client  *github.RepositoriesService
 	ghToken string
 	slack   *slack.SlackClient
+
+	locksMu sync.Mutex
+	locks   map[string]*sync.Mutex
+}
+
+// lockFor returns the mutex for one service, so two pushes to the same service
+// deploy one after the other instead of racing (the second would otherwise fail
+// the HEAD == before_sha check or race the first one's compose build).
+func (d *Deployer) lockFor(name string) *sync.Mutex {
+	d.locksMu.Lock()
+	defer d.locksMu.Unlock()
+	if d.locks == nil {
+		d.locks = make(map[string]*sync.Mutex)
+	}
+	m, ok := d.locks[name]
+	if !ok {
+		m = &sync.Mutex{}
+		d.locks[name] = m
+	}
+	return m
 }
 
 func New(logger *zap.SugaredLogger, githubToken string) *Deployer {
@@ -24,10 +45,14 @@ func New(logger *zap.SugaredLogger, githubToken string) *Deployer {
 		logger:  logger,
 		client:  ghClient.Repositories,
 		ghToken: githubToken,
+		locks:   make(map[string]*sync.Mutex),
 	}
 }
 
 func (d *Deployer) Deploy(ctx context.Context, service *model.Service, event *model.PushEvent) error {
+	lock := d.lockFor(service.Name)
+	lock.Lock()
+	defer lock.Unlock()
 	// make deployment
 	d.logger.Infow("beginning deployment", "service", service.Name)
 	deploymentID, err := d.notifyBegin(ctx, service, event)

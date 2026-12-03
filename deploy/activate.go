@@ -9,11 +9,12 @@ import (
 
 func (d *Deployer) activate(ctx context.Context, service *model.Service) error {
 	if service.HasSystemdService() {
-		err := runCommand(ctx, service, false, "systemctl", "restart", service.Name)
+		// Use the configured unit name, not the service's key in config.yaml.
+		err := runCommand(ctx, service, false, "systemctl", "restart", service.SystemdService)
 		if err != nil {
-			return fmt.Errorf("failed to restart systemd service: %w", err)
+			return fmt.Errorf("failed to restart systemd service %s: %w", service.SystemdService, err)
 		}
-		d.logger.Infow("restarted systemd service", "service", service.Name)
+		d.logger.Infow("restarted systemd service", "service", service.Name, "unit", service.SystemdService)
 	}
 	if service.ComposeService {
 		err := runCommand(ctx, service, true, "docker", "compose", "up", "-d")

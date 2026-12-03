@@ -28,6 +28,7 @@ func getTestService() *model.Service {
 }
 
 func TestCreateDeploymentPending(t *testing.T) {
+	skipWithoutGitHub(t)
 	token, err := os.ReadFile("ghtoken")
 	assert.NoError(t, err)
 	repoB, err := os.ReadFile("ghrepo")
@@ -52,6 +53,7 @@ func TestCreateDeploymentPending(t *testing.T) {
 }
 
 func TestCreateDeploymentSuccess(t *testing.T) {
+	skipWithoutGitHub(t)
 	token, err := os.ReadFile("ghtoken")
 	assert.NoError(t, err)
 	assert.NotEmpty(t, token)
@@ -86,6 +88,7 @@ func TestCreateDeploymentSuccess(t *testing.T) {
 }
 
 func TestCreateDeploymentFailure(t *testing.T) {
+	skipWithoutGitHub(t)
 	token, err := os.ReadFile("ghtoken")
 	assert.NoError(t, err)
 	assert.NotEmpty(t, token)

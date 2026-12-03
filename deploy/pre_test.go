@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
@@ -20,6 +21,7 @@ import (
 )
 
 func TestPull(t *testing.T) {
+	skipWithoutGitHub(t)
 	token, err := os.ReadFile("ghtoken")
 	assert.NoError(t, err)
 	assert.NotEmpty(t, token)
@@ -131,6 +133,9 @@ func TestBuild(t *testing.T) {
 	err := deployer.build(context.Background(), service)
 	assert.NoError(t, err)
 
+	if _, err := exec.LookPath("docker"); err != nil {
+		t.Skip("compose part needs the docker CLI")
+	}
 	exampleDockerfile := "FROM ubuntu:latest"
 	assert.NoError(t, os.WriteFile(filepath.Join(tmpDir, "Dockerfile"), []byte(exampleDockerfile), 0644))
 	exampleComposefile := `
